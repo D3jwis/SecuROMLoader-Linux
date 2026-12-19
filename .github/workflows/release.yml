@@ -1,0 +1,35 @@
+# Builds version.dll with LLVM-MinGW and publishes it as a release asset.
+# Push a tag (e.g. v1.0.0) or run it by hand; the FIFA 06 launcher downloads
+# https://github.com/<owner>/SecuROMLoader-Linux/releases/latest/download/version.dll
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create"
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    env:
+      LLVM_MINGW_TAG: "20261020"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: LLVM-MinGW
+        run: |
+          url=$(gh api "repos/mstorsjo/llvm-mingw/releases/tags/$LLVM_MINGW_TAG" \
+                --jq '.assets[] | select(.name | test("ucrt-ubuntu-.*-x86_64\\.tar\\.xz$")) | .browser_download_url' | head -1)
+          curl -L -o llvm-mingw.tar.xz "$url"
+          mkdir llvm-mingw && tar xf llvm-mingw.tar.xz -C llvm-mingw --strip-components=1
+      - name: Build
+        run: LLVM_MINGW="$PWD/llvm-mingw" ./build-linux.sh
+      - name: Release
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          sha256sum build/version.dll > build/version.dll.sha256
+          gh release create "$tag" build/version.dll build/version.dll.sha256 --title "$tag" --generate-notes
